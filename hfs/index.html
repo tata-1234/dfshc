@@ -1,0 +1,876 @@
+     <!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>合成大西瓜</title>
+    <style>
+        /* 游戏容器样式 */
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f0f0f0;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+        
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #fff;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+        }
+        
+        /* 游戏面板样式 */
+        #game-board {
+            position: relative;
+            background-color: #f8f8f8;
+            border: 2px solid #ddd;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 20px 0;
+        }
+        
+        /* 球的样式 */
+        .ball {
+            position: absolute;
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
+            z-index: 1;
+        }
+        
+        /* 球内图片样式 */
+        .ball img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        
+        /* 游戏信息面板样式 */
+        .game-info {
+            display: flex;
+            justify-content: space-between;
+            width: 750px;
+            margin-bottom: 20px;
+            font-size: 18px;
+        }
+        
+        /* 下一个球显示样式 */
+        #next-ball {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100px;
+            height: 100px;
+            background-color: #f0f0f0;
+            border-radius: 50%;
+            overflow: hidden;
+        }
+        
+        /* 按钮样式 */
+        button {
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            border-radius: 5px;
+            margin: 10px;
+            transition: background-color 0.3s;
+        }
+        
+        button:hover {
+            background-color: #45a049;
+        }
+        
+        /* 模态框样式 */
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        
+        .modal-content {
+            background-color: white;
+            padding: 30px;
+            border-radius: 10px;
+            text-align: center;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.3);
+        }
+        
+        /* 隐藏元素 */
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>合成大西瓜</h1>
+        
+        <div class="game-info">
+            <div>分数: <span id="score">0</span></div>
+            <div>最高分: <span id="best-score">0</span></div>
+            <div>当前等级: <span id="current-level">1</span></div>
+            <div>下一个球: <div id="next-ball"></div></div>
+        </div>
+        
+        <div id="game-board"></div>
+        
+        <button id="restart-btn">重新开始</button>
+    </div>
+    
+    <!-- 游戏结束模态框 -->
+    <div id="game-over" class="modal hidden">
+        <div class="modal-content">
+            <h2>游戏结束</h2>
+            <p>最终分数: <span id="final-score">0</span></p>
+            <p>失败等级: <span id="death-level">1</span></p>
+            <button id="play-again">再玩一次</button>
+        </div>
+    </div>
+    
+    <!-- 游戏成功模态框 -->
+    <div id="success-modal" class="modal hidden">
+        <div class="modal-content">
+            <h2>恭喜你！</h2>
+            <p>你成功合成了最大的球！</p>
+            <p>得分: <span id="success-score">0</span></p>
+            <button id="next-round">下一轮</button>
+        </div>
+    </div>
+
+<script>
+// 游戏配置 - 优化为稳定且无弹性的球物理效果
+const CONFIG = {
+    boardWidth: 750,
+    boardHeight: 500,
+    gravity: 0.5, // 适当的重力值，使小球能够正常下落
+    friction: 0.98, // 降低摩擦力，让小球速度保持更久
+    elasticity: 0, // 无弹性
+    mergeDistance: 5, // 适度的合并距离，既允许合并又不会有太多重叠
+    maxBalls: 35, // 增加最大球数，提供更好的游戏体验
+    restThreshold: 0.1 // 提高静止检测灵敏度
+};
+
+// 音效系统
+const SOUNDS = {
+    bgm: null, // 背景音乐
+    place: null, // 放置球音效
+    merge: null, // 合并音效
+    gameover: null, // 游戏结束音效
+    success: null // 游戏成功音效
+};
+
+// 加载音效
+function loadSounds() {
+    // 检查浏览器是否支持Audio API
+    if (typeof Audio !== 'undefined') {
+        // 加载用户提供的音效
+        SOUNDS.place = new Audio('fs/sounds/place.mp3');
+        SOUNDS.merge = new Audio('fs/sounds/merge.mp3');
+        SOUNDS.gameover = new Audio('fs/sounds/gameover.mp3');
+        SOUNDS.success = new Audio('fs/sounds/success.mp3');
+    }
+}
+
+// 播放音效
+function playSound(soundName) {
+    if (SOUNDS[soundName]) {
+        try {
+            // 重置音效并播放
+            SOUNDS[soundName].currentTime = 0;
+            SOUNDS[soundName].play();
+        } catch (e) {
+            console.log(`播放音效 ${soundName} 失败:`, e);
+        }
+    }
+}
+
+// 暂停音效
+function pauseSound(soundName) {
+    if (SOUNDS[soundName]) {
+        try {
+            SOUNDS[soundName].pause();
+        } catch (e) {
+            console.log(`暂停音效 ${soundName} 失败:`, e);
+        }
+    }
+}
+
+// 设置音效音量
+function setSoundVolume(soundName, volume) {
+    if (SOUNDS[soundName]) {
+        SOUNDS[soundName].volume = Math.max(0, Math.min(1, volume));
+    }
+}
+
+// 11级球数据 - 使用用户提供的图片（调整大小，减少拥挤感）
+const BALLS = [
+    { level: 1, score: 10, imagePath: 'fs/images/tp/ba111.png', name: '小球', size: 40 },
+    { level: 2, score: 25, imagePath: 'fs/images/tp/ba112.png', name: '中球', size: 52 },
+    { level: 3, score: 50, imagePath: 'fs/images/tp/ba113.png', name: '大球', size: 65 },
+    { level: 4, score: 100, imagePath: 'fs/images/tp/ba114.png', name: '巨球', size: 80 },
+    { level: 5, score: 200, imagePath: 'fs/images/tp/ba115.png', name: '超球', size: 98 },
+    { level: 6, score: 400, imagePath: 'fs/images/tp/ba116.png', name: '硕球', size: 120 },
+    { level: 7, score: 800, imagePath: 'fs/images/tp/ba117.png', name: '庞球', size: 145 },
+    { level: 8, score: 1600, imagePath: 'fs/images/tp/ba118.png', name: '巨无霸', size: 175 },
+    { level: 9, score: 3200, imagePath: 'fs/images/tp/ba119.png', name: '超级大', size: 210 },
+    { level: 10, score: 6400, imagePath: 'fs/images/tp/ba120.png', name: '超大号', size: 250 },
+    { level: 11, score: 12800, imagePath: 'fs/images/tp/ba121.png', name: '占满屏', size: 290 }
+];
+
+// 游戏状态
+let gameState = {
+    score: 0,
+    bestScore: parseInt(localStorage.getItem('bestScore')) || 0,
+    gameOver: false,
+    gameWon: false,
+    balls: [],
+    nextBall: null,
+    animationId: null,
+    maxLevelReached: 1,
+    ballsOutOfBounds: 0
+};
+
+// DOM元素
+const gameBoard = document.getElementById('game-board');
+const scoreElement = document.getElementById('score');
+const bestScoreElement = document.getElementById('best-score');
+const currentLevelElement = document.getElementById('current-level');
+const nextBallElement = document.getElementById('next-ball');
+const restartBtn = document.getElementById('restart-btn');
+const gameOverModal = document.getElementById('game-over');
+const successModal = document.getElementById('success-modal');
+const finalScoreElement = document.getElementById('final-score');
+const deathLevelElement = document.getElementById('death-level');
+const successScoreElement = document.getElementById('success-score');
+const playAgainBtn = document.getElementById('play-again');
+const nextRoundBtn = document.getElementById('next-round');
+
+// 初始化游戏
+function initGame() {
+    // 加载音效
+    loadSounds();
+    
+    // 重置状态
+    gameState.score = 0;
+    gameState.gameOver = false;
+    gameState.gameWon = false;
+    gameState.balls = [];
+    gameState.maxLevelReached = 1;
+    gameState.ballsOutOfBounds = 0;
+    
+    // 清空游戏板
+    gameBoard.innerHTML = '';
+    
+    // 更新UI
+    updateScore();
+    updateBestScore();
+    updateCurrentLevel();
+    
+    // 生成第一个球
+    generateNextBall();
+    
+    // 设置游戏板尺寸
+    gameBoard.style.width = `${CONFIG.boardWidth}px`;
+    gameBoard.style.height = `${CONFIG.boardHeight}px`;
+    
+    // 隐藏弹窗
+    gameOverModal.style.display = 'none';
+    successModal.style.display = 'none';
+    
+    // 停止之前的动画
+    if (gameState.animationId) {
+        cancelAnimationFrame(gameState.animationId);
+    }
+    
+    // 开始游戏循环
+    gameLoop();
+}
+
+// 生成下一个球
+function generateNextBall() {
+    // 基于已解锁的最高等级球来决定生成球的等级上限
+    // 只能生成1到已解锁等级的球
+    let maxLevel = gameState.maxLevelReached;
+    
+    // 80%概率生成较低等级球，20%概率生成已解锁的较高等级球
+    let randomLevel;
+    if (Math.random() < 0.8) {
+        // 生成1到maxLevel-1等级的球（如果maxLevel > 1）
+        if (maxLevel > 1) {
+            randomLevel = Math.floor(Math.random() * (maxLevel - 1)) + 1;
+        } else {
+            randomLevel = 1;
+        }
+    } else {
+        // 生成1到maxLevel等级的球
+        randomLevel = Math.floor(Math.random() * maxLevel) + 1;
+    }
+    
+    gameState.nextBall = BALLS.find(ball => ball.level === randomLevel);
+    updateNextBallDisplay();
+}
+
+// 更新下一个球显示
+function updateNextBallDisplay() {
+    nextBallElement.innerHTML = '';
+    
+    if (gameState.nextBall) {
+        const ball = document.createElement('div');
+        ball.className = `ball`;
+        ball.dataset.level = gameState.nextBall.level;
+        
+        // 预览球显示固定大小
+        const previewSize = 60;
+        ball.style.width = `${previewSize}px`;
+        ball.style.height = `${previewSize}px`;
+        ball.style.borderRadius = '50%';
+        ball.style.overflow = 'hidden';
+        ball.style.boxShadow = '0 5px 15px rgba(0, 0, 0, 0.3)';
+        ball.style.background = 'none';
+        
+        // 添加图片
+        const img = document.createElement('img');
+        img.src = gameState.nextBall.imagePath;
+        img.style.width = '100%';
+        img.style.height = '100%';
+        img.style.objectFit = 'cover';
+        ball.appendChild(img);
+        
+        // 添加等级文本
+        const levelText = document.createElement('span');
+        levelText.textContent = gameState.nextBall.level;
+        levelText.style.fontSize = '18px';
+        ball.appendChild(levelText);
+        
+        nextBallElement.appendChild(ball);
+    }
+}
+
+// 获取球的真实大小
+function getBallSize(level) {
+    return BALLS.find(ball => ball.level === level)?.size || 40;
+}
+
+// 放置球 - 修改为从顶部掉落
+function placeBall(x, y) {
+    if (gameState.gameOver || gameState.gameWon) return;
+    
+    const ballType = gameState.nextBall;
+    const radius = getBallSize(ballType.level) / 2;
+    
+    // 检查球数限制
+    if (gameState.balls.length >= CONFIG.maxBalls) {
+        alert(`已达到最大球数限制(${CONFIG.maxBalls})，请合并一些球！`);
+        return;
+    }
+    
+    // 确保水平位置在游戏板内，垂直位置从顶部开始
+    const dropX = Math.max(radius, Math.min(x, CONFIG.boardWidth - radius));
+    const dropY = -radius; // 从顶部上方开始掉落
+    
+    createBall(ballType, dropX, dropY);
+    
+    // 播放放置球音效
+    playSound('place');
+    
+    // 生成下一个球
+    generateNextBall();
+}
+
+// 检查位置可用性
+function checkSpaceAvailable(x, y, radius) {
+    // 检查是否与其他球重叠
+    for (const ball of gameState.balls) {
+        const dx = ball.x - x;
+        const dy = ball.y - y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        
+        const minDistance = ball.radius + radius + 5;
+        if (distance < minDistance) {
+            return false;
+        }
+    }
+    
+    return true;
+}
+
+// 创建球
+function createBall(ballType, x, y) {
+    const ball = {
+        id: Date.now() + Math.random(),
+        type: ballType,
+        x: x,
+        y: y,
+        vx: 0, // 水平速度为0，确保小球垂直下落
+        vy: 0, // 初始垂直速度为0，在重力作用下直接向下掉落
+        radius: getBallSize(ballType.level) / 2,
+        element: null,
+        isMerging: false,
+        outOfBounds: false
+    };
+    
+    // 创建DOM元素
+    const ballElement = document.createElement('div');
+    ballElement.className = `ball`;
+    ballElement.dataset.level = ballType.level;
+    ballElement.style.left = `${ball.x - ball.radius}px`;
+    ballElement.style.top = `${ball.y - ball.radius}px`;
+    ballElement.style.width = `${ball.radius * 2}px`;
+    ballElement.style.height = `${ball.radius * 2}px`;
+    ballElement.style.borderRadius = '50%';
+    ballElement.style.overflow = 'hidden';
+    ballElement.style.boxShadow = '0 5px 15px rgba(0, 0, 0, 0.3)';
+    ballElement.style.background = 'none';
+    
+    // 添加图片 - 优化显示方式，确保图片契合球的形状
+    const img = document.createElement('img');
+    img.src = ballType.imagePath;
+    img.style.width = '100%';
+    img.style.height = '100%';
+    img.style.objectFit = 'cover'; // 恢复cover模式，但调整图片位置
+    img.style.objectPosition = 'center center';
+    img.style.transform = 'scale(1.2)'; // 略微放大图片，确保覆盖整个球
+    ballElement.appendChild(img);
+    
+    // 添加等级文本
+    const levelText = document.createElement('span');
+    levelText.textContent = ballType.level;
+    levelText.style.fontSize = `${Math.max(12, ball.radius / 2)}px`;
+    ballElement.appendChild(levelText);
+    
+    gameBoard.appendChild(ballElement);
+    ball.element = ballElement;
+    
+    gameState.balls.push(ball);
+    gameState.maxLevelReached = Math.max(gameState.maxLevelReached, ballType.level);
+    updateCurrentLevel();
+    
+    return ball;
+}
+
+// 更新分数
+function updateScore() {
+    scoreElement.textContent = gameState.score;
+}
+
+// 更新最高分
+function updateBestScore() {
+    if (gameState.score > gameState.bestScore) {
+        gameState.bestScore = gameState.score;
+        localStorage.setItem('bestScore', gameState.bestScore);
+    }
+    bestScoreElement.textContent = gameState.bestScore;
+}
+
+// 更新当前等级
+function updateCurrentLevel() {
+    currentLevelElement.textContent = gameState.maxLevelReached;
+}
+
+// 检查碰撞
+function checkCollision(ball1, ball2) {
+    const dx = ball1.x - ball2.x;
+    const dy = ball1.y - ball2.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    
+    return distance < ball1.radius + ball2.radius - CONFIG.mergeDistance;
+}
+
+// 处理碰撞
+function handleCollision(ball1, ball2) {
+    if (ball1.isMerging || ball2.isMerging) return false;
+    
+    // 如果球等级相同且可以合成更高级的球
+    if (ball1.type.level === ball2.type.level && ball1.type.level < BALLS.length) {
+        ball1.isMerging = true;
+        ball2.isMerging = true;
+        
+        // 计算合并位置
+        const newX = (ball1.x + ball2.x) / 2;
+        const newY = (ball1.y + ball2.y) / 2;
+        
+        // 移除旧球
+        removeBall(ball1.id);
+        removeBall(ball2.id);
+        
+        // 增加分数
+        gameState.score += ball1.type.score * 2;
+        updateScore();
+        updateBestScore();
+        
+        // 播放合并音效
+        playSound('merge');
+        
+        // 创建新球
+        const nextType = BALLS.find(ball => ball.level === ball1.type.level + 1);
+        if (nextType) {
+            setTimeout(() => {
+                // 检查新球是否会超出游戏边界
+                const newRadius = getBallSize(nextType.level) / 2;
+                let finalX = newX;
+                let finalY = newY;
+                
+                // 确保新球在游戏框内
+                if (newX - newRadius < 0) finalX = newRadius;
+                if (newX + newRadius > CONFIG.boardWidth) finalX = CONFIG.boardWidth - newRadius;
+                if (newY - newRadius < 0) finalY = newRadius;
+                if (newY + newRadius > CONFIG.boardHeight) finalY = CONFIG.boardHeight - newRadius;
+                
+                const newBall = createBall(nextType, finalX, finalY);
+                
+                // 显示合并特效
+                showMergeEffect(finalX, finalY, nextType.level);
+                
+                // 检查是否合成最大球
+                if (nextType.level === 11) {
+                    gameWon();
+                }
+                
+            }, 200);
+        }
+        
+        return true;
+    }
+    
+    return false;
+}
+
+// 显示合并特效
+function showMergeEffect(x, y, level) {
+    const effect = document.createElement('div');
+    effect.className = 'merge-effect';
+    const size = getBallSize(level);
+    effect.style.left = `${x - size}px`;
+    effect.style.top = `${y - size}px`;
+    effect.style.width = `${size * 2}px`;
+    effect.style.height = `${size * 2}px`;
+    
+    gameBoard.appendChild(effect);
+    
+    setTimeout(() => {
+        if (effect.parentNode) {
+            effect.parentNode.removeChild(effect);
+        }
+    }, 500);
+}
+
+// 移除球
+function removeBall(ballId) {
+    const index = gameState.balls.findIndex(b => b.id === ballId);
+    if (index !== -1) {
+        const ball = gameState.balls[index];
+        if (ball.element && ball.element.parentNode) {
+            ball.element.style.transition = 'all 0.3s';
+            ball.element.style.transform = 'scale(0)';
+            ball.element.style.opacity = '0';
+            
+            setTimeout(() => {
+                if (ball.element.parentNode) {
+                    ball.element.parentNode.removeChild(ball.element);
+                }
+            }, 300);
+        }
+        gameState.balls.splice(index, 1);
+    }
+}
+
+// 物理更新 - 优化版，实现死亡设定和减少振动
+function updatePhysics() {
+    let overflowCount = 0; // 溢出顶部的球数量
+    
+    gameState.balls.forEach(ball => {
+        if (ball.isMerging) return;
+        
+        // 应用重力
+        ball.vy += CONFIG.gravity;
+        
+        // 应用摩擦力和额外阻尼
+        ball.vx *= CONFIG.friction;
+        ball.vy *= CONFIG.friction;
+        
+        // 更快的静止检测
+        if (Math.abs(ball.vx) < CONFIG.restThreshold && Math.abs(ball.vy) < CONFIG.restThreshold) {
+            ball.vx = 0;
+            ball.vy = 0;
+        } else {
+            // 更新位置
+            ball.x += ball.vx;
+            ball.y += ball.vy;
+            
+            // 额外的能量消耗，减少持续振动
+            if (Math.abs(ball.vx) < 1 && Math.abs(ball.vy) < 1) {
+                ball.vx *= 0.9;
+                ball.vy *= 0.9;
+            }
+        }
+        
+        // 检查边界碰撞
+        let hitBoundary = false;
+        
+        // 左边界 - 无弹性，直接停止
+        if (ball.x - ball.radius < 0) {
+            ball.x = ball.radius;
+            ball.vx = 0; // 碰撞后直接停止水平运动
+            hitBoundary = true;
+        }
+        // 右边界 - 无弹性，直接停止
+        else if (ball.x + ball.radius > CONFIG.boardWidth) {
+            ball.x = CONFIG.boardWidth - ball.radius;
+            ball.vx = 0; // 碰撞后直接停止水平运动
+            hitBoundary = true;
+        }
+        
+        // 下边界 - 无弹性，直接停止
+        if (ball.y + ball.radius > CONFIG.boardHeight) {
+            ball.y = CONFIG.boardHeight - ball.radius;
+            ball.vy = 0; // 碰撞后直接停止垂直运动
+        }
+        
+        // 检查球是否溢出顶部 - 宽松条件，避免一掉落就死亡
+        if (ball.y - ball.radius < 0) {
+            // 只有当球的中心（y坐标）超过顶部很多时才计数为溢出
+            // ball.y是球的中心，所以当ball.y + ball.radius < -ball.radius时，球完全在顶部上方
+            // 这里改为ball.y + ball.radius < -50，即球大部分在顶部上方才计数
+            if (ball.y + ball.radius < -50) {
+                overflowCount++;
+            }
+            
+            // 允许球在顶部附近反弹，但限制反弹高度
+            if (ball.y < -ball.radius) {
+                ball.y = -ball.radius;
+                ball.vy = Math.abs(ball.vy) * CONFIG.elasticity;
+                hitBoundary = true;
+            }
+        }
+        
+        // 更新DOM元素
+        if (ball.element) {
+            ball.element.style.left = `${ball.x - ball.radius}px`;
+            ball.element.style.top = `${ball.y - ball.radius}px`;
+            
+            // 边界碰撞时添加效果
+            if (hitBoundary) {
+                ball.element.style.boxShadow = '0 0 15px rgba(255, 255, 255, 0.8)';
+                setTimeout(() => {
+                    if (ball.element) {
+                        ball.element.style.boxShadow = '0 5px 15px rgba(0, 0, 0, 0.3)';
+                    }
+                }, 100);
+            }
+        }
+    });
+    
+    // 检测死亡条件 - 更加宽松的条件
+    if (gameState.balls.length > 0) {
+        // 只有当溢出的球数达到以下条件之一才触发游戏结束：
+        // 1. 有3个以上的球溢出顶部（之前是2个）
+        // 2. 溢出的球占总球数的30%以上（之前是20%）
+        if (overflowCount >= 3 || overflowCount / gameState.balls.length > 0.3) {
+            gameOver();
+        }
+    }
+    
+    // 检测碰撞
+    for (let i = 0; i < gameState.balls.length; i++) {
+        for (let j = i + 1; j < gameState.balls.length; j++) {
+            const ball1 = gameState.balls[i];
+            const ball2 = gameState.balls[j];
+            
+            if (ball1.isMerging || ball2.isMerging) continue;
+            
+            if (checkCollision(ball1, ball2)) {
+                if (!handleCollision(ball1, ball2)) {
+                    // 物理反弹
+                    handlePhysicsCollision(ball1, ball2);
+                }
+            }
+        }
+    }
+}
+
+// 物理碰撞处理 - 确保球完全不重合
+function handlePhysicsCollision(ball1, ball2) {
+    const dx = ball2.x - ball1.x;
+    const dy = ball2.y - ball1.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    
+    if (distance === 0) return;
+    
+    const nx = dx / distance;
+    const ny = dy / distance;
+    
+    // 立即完全修正重叠，确保球之间没有重合
+    const overlap = (ball1.radius + ball2.radius - distance) / 2;
+    ball1.x -= overlap * nx;
+    ball1.y -= overlap * ny;
+    ball2.x += overlap * nx;
+    ball2.y += overlap * ny;
+    
+    // 取消球之间的相对速度，完全无弹动
+    ball1.vx *= 0.8;
+    ball1.vy *= 0.8;
+    ball2.vx *= 0.8;
+    ball2.vy *= 0.8;
+}
+
+// 检查游戏是否结束（基于球是否无法放置）
+function checkGameOver() {
+    // 简单检查：如果有太多球且无法放置新球，则游戏结束
+    if (gameState.balls.length >= CONFIG.maxBalls) {
+        // 检查是否还有空间放置新球
+        const testBallRadius = getBallSize(gameState.nextBall.level) / 2;
+        for (let i = 0; i < 10; i++) {
+            const testX = testBallRadius + Math.random() * (CONFIG.boardWidth - 2 * testBallRadius);
+            const testY = CONFIG.boardHeight - testBallRadius - 50;
+            if (checkSpaceAvailable(testX, testY, testBallRadius)) {
+                return false; // 还有空间，继续游戏
+            }
+        }
+        gameOver();
+        return true;
+    }
+    return false;
+}
+
+// 游戏结束
+function gameOver() {
+    if (gameState.gameOver || gameState.gameWon) return;
+    
+    gameState.gameOver = true;
+    
+    finalScoreElement.textContent = gameState.score;
+    deathLevelElement.textContent = gameState.maxLevelReached;
+    gameOverModal.style.display = 'flex';
+    
+    // 播放游戏结束音效
+    playSound('gameover');
+}
+
+// 游戏胜利
+function gameWon() {
+    if (gameState.gameWon || gameState.gameOver) return;
+    
+    gameState.gameWon = true;
+    
+    successScoreElement.textContent = gameState.score;
+    successModal.style.display = 'flex';
+    
+    // 播放游戏成功音效
+    playSound('success');
+}
+
+// 游戏主循环
+function gameLoop() {
+    if (!gameState.gameOver && !gameState.gameWon) {
+        updatePhysics();
+        
+        // 定期检查游戏是否结束
+        if (Math.random() < 0.05) { // 5%的概率检查
+            checkGameOver();
+        }
+        
+        gameState.animationId = requestAnimationFrame(gameLoop);
+    }
+}
+
+// 事件监听
+function setupEventListeners() {
+    // 点击游戏板放置球
+    gameBoard.addEventListener('click', (e) => {
+        const rect = gameBoard.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        
+        placeBall(x, y);
+    });
+    
+    // 点击下一个球也可以放置
+    nextBallElement.addEventListener('click', (e) => {
+        e.stopPropagation();
+        
+        // 在屏幕中间下方放置
+        const radius = getBallSize(gameState.nextBall.level) / 2;
+        const safeY = CONFIG.boardHeight - radius - 50;
+        const x = CONFIG.boardWidth / 2;
+        
+        placeBall(x, safeY);
+    });
+    
+    // 重新开始按钮
+    restartBtn.addEventListener('click', initGame);
+    
+    // 再玩一次按钮
+    playAgainBtn.addEventListener('click', () => {
+        gameOverModal.style.display = 'none';
+        initGame();
+    });
+    
+    // 继续玩按钮
+    nextRoundBtn.addEventListener('click', () => {
+        successModal.style.display = 'none';
+        initGame();
+    });
+    
+    // 键盘快捷键
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'r' || e.key === 'R') {
+            initGame();
+        }
+        if (e.key === 'Escape') {
+            if (gameState.gameOver) {
+                gameOverModal.style.display = 'none';
+            }
+            if (gameState.gameWon) {
+                successModal.style.display = 'none';
+            }
+        }
+    });
+    
+    // 防止游戏板拖动
+    gameBoard.addEventListener('dragstart', (e) => {
+        e.preventDefault();
+    });
+    
+    // 移动端触摸支持
+    gameBoard.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const touch = e.touches[0];
+        const rect = gameBoard.getBoundingClientRect();
+        const x = touch.clientX - rect.left;
+        const y = touch.clientY - rect.top;
+        
+        placeBall(x, y);
+    });
+}
+
+// 初始化游戏
+document.addEventListener('DOMContentLoaded', () => {
+    initGame();
+    setupEventListeners();
+});
+</script>
+</body>
+</html>
